@@ -1,0 +1,32 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# Python environment and caches
+.venv/
+.venv-*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Local data, indexes, and service state
+source-data/
+qdrant_storage/
+snapshots/
+.qdrant-initialized
+.cache/
+*.log
+
+# Held back from the public repository pending a data/compliance review
+download_tkb.py
+
+# Editor/OS files
+.DS_Store
+.idea/
+.vscode/

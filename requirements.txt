@@ -1,0 +1,11 @@
+langgraph>=1.0
+langchain-core>=0.3
+langchain-openai>=0.2
+python-dotenv>=1.0
+requests>=2.31
+tqdm>=4.66
+jieba>=0.42
+rank-bm25>=0.2.2
+numpy>=1.26
+torch>=2.1
+transformers>=4.40

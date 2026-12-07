@@ -1,0 +1,36 @@
+{
+  "generated_at": "2026-12-07T05:03:05.578292+00:00",
+  "source_dir": "/home/gaojy/ZWsoft-confluence/source-data/Technical Knowledge Base",
+  "source_json_files": 6466,
+  "usable_pages": 6349,
+  "llm_model": "qwen-plus",
+  "seed": 20261207,
+  "total": 100,
+  "question_types": {
+    "single": 75,
+    "multi": 25
+  },
+  "generation_modes": {
+    "single": 75,
+    "version_contrast": 8,
+    "multi_knowledge": 17
+  },
+  "families": {
+    "ZW3D": 33,
+    "ZWCAD": 27,
+    "教育产品": 7,
+    "ZWSIM": 6,
+    "ZWCAD Linux": 5,
+    "PLM": 4,
+    "BCSTD": 4,
+    "ZWCAD API": 4,
+    "Cloud2D": 3,
+    "ZW3D Linux": 3,
+    "订阅版": 3,
+    "CAD看图大师": 1
+  },
+  "version_questions": 41,
+  "fallback_questions": 1,
+  "unique_reference_pages": 125,
+  "manual_edits": 3
+}

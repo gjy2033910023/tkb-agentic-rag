@@ -18,6 +18,9 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
+from nodes.apply_guardrail import apply_guardrail, route_after_guardrail
+from nodes.intent_router import intent_router, route_after_intent
+from nodes.refuse_anwser import refuse_anwser
 from tools.search_query import search_knowledge
 
 load_dotenv()
@@ -46,6 +49,8 @@ SYSTEM_PROMPT = build_system_prompt(MAX_SEARCHES)
 class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     search_count: int
+    guardrail_blocked: bool
+    intent_related: bool
 
 
 def _build_llm() -> ChatOpenAI:
@@ -103,10 +108,24 @@ def build_graph(max_searches: int = MAX_SEARCHES):
         return {"messages": [response]}
 
     builder = StateGraph(AgentState)
+    builder.add_node("apply_guardrail", apply_guardrail)
+    builder.add_node("intent_router", intent_router)
+    builder.add_node("refuse_anwser", refuse_anwser)
     builder.add_node("agent", agent_node)
     builder.add_node("tools", tools_node)
     builder.add_node("force_answer", force_answer_node)
-    builder.set_entry_point("agent")
+    builder.set_entry_point("apply_guardrail")
+    builder.add_conditional_edges(
+        "apply_guardrail",
+        route_after_guardrail,
+        {"intent_router": "intent_router", END: END},
+    )
+    builder.add_conditional_edges(
+        "intent_router",
+        route_after_intent,
+        {"agent": "agent", "refuse_anwser": "refuse_anwser"},
+    )
+    builder.add_edge("refuse_anwser", END)
     builder.add_conditional_edges(
         "agent",
         route_after_agent,
@@ -194,6 +213,8 @@ def answer_question(question: str, max_searches: int = MAX_SEARCHES) -> str:
                 HumanMessage(content=question),
             ],
             "search_count": 0,
+            "guardrail_blocked": False,
+            "intent_related": True,
         },
         config={"recursion_limit": max(20, max_searches * 3 + 10)},
     )

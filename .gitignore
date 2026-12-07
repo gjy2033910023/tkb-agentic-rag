@@ -23,6 +23,9 @@ snapshots/
 .cache/
 *.log
 
+# Generated evaluation outputs
+eval/test/results/
+
 # Held back from the public repository pending a data/compliance review
 download_tkb.py
 

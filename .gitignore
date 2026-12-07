@@ -21,6 +21,7 @@ qdrant_storage/
 snapshots/
 .qdrant-initialized
 .cache/
+.data/
 *.log
 
 # Frontend dependencies and build output

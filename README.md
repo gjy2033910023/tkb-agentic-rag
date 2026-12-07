@@ -12,6 +12,7 @@
 - **混合检索**：BM25 + 向量召回，经 RRF 融合后使用 Cross-Encoder 精排。
 - **产品过滤**：按 `product_family`、`product_line`、`product_tags` 过滤，避免跨产品误召回。
 - **多轮检索**：证据不足时自动改写查询继续检索，默认最多 5 轮。
+- **会话记忆压缩**：按会话保存记忆，三级利用率自动在原文、滑动窗口和 LLM 摘要之间切换。
 - **忠实性检查**：正常回答后检查证据支持，必要时自纠正一次；可配置关闭，默认开启。
 - **安全拦截**：正则匹配常见提示词注入和越狱表达，命中后直接返回固定安全回复。
 - **意图路由**：使用大模型判断问题是否与中望软件相关，无关问题走拒答节点。
@@ -34,7 +35,7 @@ apply_guardrail（正则安全拦截）
          v
    intent_router（大模型意图识别）
          |
-         +-- 无关 --> refuse_anwser --> 拒答
+         +-- 无关 --> refuse_anwser --> compact_memory --> 拒答
          |
          +-- 相关
                |
@@ -61,22 +62,23 @@ apply_guardrail（正则安全拦截）
                       |
                       +-- 正常结束 --> check_faithfulness
                       |                   |
-                      |                   +-- 忠实 --> 最终回答 + 来源
+                      |                   +-- 忠实 --> compact_memory --> 最终回答 + 来源
                       |                   +-- 不忠实 --> 自纠正一次
                       |                                      |
-                      |                                      +-- 复查通过 --> 最终回答 + 来源
-                      |                                      +-- 仍不忠实 --> 固定拒答
+                      |                                      +-- 复查通过 --> compact_memory --> 最终回答 + 来源
+                      |                                      +-- 仍不忠实 --> compact_memory --> 固定拒答
                       |
-                      +-- 达到上限 --> force_answer --> 最终回答 + 来源（跳过检查）
+                      +-- 达到上限 --> force_answer --> compact_memory --> 最终回答 + 来源（跳过检查）
 ```
 
-Agent 默认最多检索 5 轮。正常结束时会进入 `check_faithfulness`；如果达到检索上限后由 `force_answer` 直接退出，则跳过忠实性检查并直接结束。
+Agent 默认最多检索 5 轮。正常结束时会进入 `check_faithfulness`；如果达到检索上限后由 `force_answer` 直接退出，则跳过忠实性检查。正常回答、达到上限和意图拒答路径最后都会进入 `compact_memory`，同步更新当前会话记忆后再返回回答。关闭忠实性检查时，`agent` 正常结束会直接进入 `compact_memory`。安全拦截路径不更新会话记忆。
 
 ## 项目结构
 
 ```text
 app/                          后端（Agent 运行时 + FastAPI 接口）
-  main.py                     FastAPI 入口，提供 /api/chat 与 /api/health
+  main.py                     FastAPI 入口：认证、会话与聊天接口
+  database.py                 SQLite 用户、登录会话、聊天历史与会话记忆
   agent_pipeline.py           LangGraph 主流程与命令行入口
   agent_tracing.py            可选完整结构化运行日志
   ingest_title_vectors.py     构建 Qdrant 标题向量库
@@ -85,12 +87,13 @@ app/                          后端（Agent 运行时 + FastAPI 接口）
     intent_router.py          中望软件相关意图识别
     refuse_anwser.py          无关问题拒答
     check_faithfulness.py     最终回答忠实性检查与一次自纠正
+    compact_memory.py         会话级记忆压缩与摘要
   tools/
     search_query.py           混合检索工具 search_knowledge
 frontend/                     前端（React + Vite）
   index.html
   vite.config.js              开发代理 /api -> 127.0.0.1:8000
-  src/App.jsx                 对话界面
+  src/App.jsx                 登录、会话与对话界面
   src/styles.css
 build_answer_text.py          清洗 Confluence 页面正文并写入 answer_text
 tag_products.py               根据页面路径补充产品标签
@@ -177,7 +180,14 @@ DashScope 的 Qwen3 系列默认开启思考模式（`enable_thinking`），检�
 | `INTENT_LLM_BASE_URL` | 意图识别模型地址，留空复用 `MAIN_BASE_URL` | 空 |
 | `INTENT_LLM_MODEL` | 意图识别模型名，留空复用 `MAIN_MODEL` | 空 |
 | `INTENT_LLM_ENABLE_THINKING` | 意图识别模型思考模式，留空复用 `MAIN_ENABLE_THINKING` | 空 |
+| `MEMORY_MAX_TOKENS` | 会话记忆压缩使用的 token 预算 | `128000` |
+| `MEMORY_K_TURNS` | 滑动窗口保留的最近问答轮数 | `2` |
+| `MEMORY_LLM_API_KEY` | 会话摘要模型 Key，留空复用 `MAIN_API_KEY` | 空 |
+| `MEMORY_LLM_BASE_URL` | 会话摘要模型地址，留空复用 `MAIN_BASE_URL` | 空 |
+| `MEMORY_LLM_MODEL` | 会话摘要模型名，留空复用 `MAIN_MODEL` | 空 |
+| `MEMORY_LLM_ENABLE_THINKING` | 会话摘要模型思考模式，留空复用 `MAIN_ENABLE_THINKING` | 空 |
 | `CONFLUENCE_BASE` | 页面链接和附件解析基地址 | `https://confluence.example.com` |
+| `APP_DB_PATH` | 用户与会话 SQLite 路径，留空使用 `.data/app.db` | 空 |
 
 旧版 `QWEN_API_KEY`、`QWEN_BASE_URL`、`QWEN_MODEL` 已移除；现有配置需要改为对应的 `MAIN_*` 变量。
 
@@ -268,9 +278,16 @@ uvicorn app.main:app --reload --port 8000
 接口：
 
 - `GET /api/health`：健康检查。
-- `POST /api/chat`：请求体 `{"question": "...", "max_searches": 5, "check_faithfulness": true}`，返回 `{"answer": "...", "elapsed_seconds": 1.23}`。
+- `POST /api/auth/register`：注册，请求体 `{"username": "...", "password": "..."}`，成功后自动登录。
+- `POST /api/auth/login`：登录。
+- `POST /api/auth/logout`：退出并清除登录 Cookie。
+- `GET /api/auth/me`：当前登录用户。
+- `GET /api/conversations`：当前用户的历史会话列表。
+- `GET /api/conversations/{id}`：会话详情及全部消息。
+- `DELETE /api/conversations/{id}`：删除会话及其消息。
+- `POST /api/chat`（需登录）：请求体 `{"question": "...", "conversation_id": 1, "max_searches": 5, "check_faithfulness": true}`，返回 `{"answer": "...", "elapsed_seconds": 1.23, "conversation_id": 1, "title": "..."}`。`conversation_id` 省略时自动新建会话。
 
-`max_searches` 和 `check_faithfulness` 可省略，分别回退到 `MAX_SEARCHES` 和 `CHECK_FAITHFULNESS`。交互式 API 文档位于 <http://127.0.0.1:8000/docs>。
+`max_searches` 和 `check_faithfulness` 可省略，分别回退到 `MAX_SEARCHES` 和 `CHECK_FAITHFULNESS`。同一 `conversation_id` 下的追问会注入该会话的压缩记忆；省略 `conversation_id` 时会先创建新会话。交互式 API 文档位于 <http://127.0.0.1:8000/docs>。
 
 ### 启动前端（开发模式）
 
@@ -309,6 +326,35 @@ python -m app.agent_pipeline --max-searches 3 "中望3D 2025 如何编辑形位�
 ```
 
 回答正文由模型生成，程序会自动附加来源标题和 URL。
+
+## 用户与历史会话
+
+- 使用用户名 + 密码注册和登录；密码通过 PBKDF2-HMAC-SHA256 加盐哈希后存入 SQLite。
+- 登录状态使用 HttpOnly Cookie `tkb_session`，有效期 7 天，退出登录会立即失效。
+- 会话按用户隔离：侧边栏可以新建、查看和删除历史会话；新会话在首次提问时自动创建，标题取问题前 40 个字符。
+- 同一会话的追问会注入该会话的压缩记忆，而不是固定条数的原始消息；历史回答中的“来源”段落会被剔除。
+- 数据默认保存在 `.data/app.db`，可通过 `APP_DB_PATH` 修改；该目录已加入 `.gitignore`，删除数据库文件会清空全部用户、会话和记忆。
+- 当前最小版本不包含邮箱验证、找回密码、会话重命名和会话搜索。
+
+## 会话记忆压缩
+
+每次正常回答或达到检索上限后，`app/nodes/compact_memory.py` 会把当前问答追加到会话记忆，并按 token 利用率选择压缩级别：
+
+| 条件 | 处理方式 |
+| --- | --- |
+| 利用率 < `MEMORY_MAX_TOKENS` 的 50%，且记忆中的问答轮数 ≤ `MEMORY_K_TURNS` | 保留全部原文 |
+| 利用率达到 50%–80%，或问答轮数 > `MEMORY_K_TURNS` | 滑动窗口，只保留最近 `MEMORY_K_TURNS` 轮原文，更早的丢弃 |
+| 利用率 ≥ 80% | 使用摘要模型把当前记忆压缩成一段摘要，替换原有记忆 |
+
+说明：
+
+- token 利用率使用启发式估算：`estimate_tokens(text) = len(text) / 1.5`，按中文场景约 1 token ≈ 1.5 字符。
+- 记忆结构为“可选摘要 + 最近原始问答轮次”，按会话保存在 SQLite 的 `conversation_memory` 表中。
+- 下次提问时，摘要会拼接到 System Prompt，最近原始问答轮次会作为历史消息加入 Agent 输入；前端仍展示完整原始消息。
+- 摘要模型默认复用 `MAIN_*`，可通过 `MEMORY_LLM_*` 使用独立模型；摘要失败时回退到滑动窗口，不阻塞回答。
+- 摘要调用最多输入最近约 6 万字符，输出摘要最多 1500 字，避免超过模型上下文。
+- `compact_memory` 在回答返回前同步执行；意图拒答也会记录到会话记忆，安全拦截路径不更新记忆。
+- 旧会话如果还没有记忆记录，会先按最近 `MEMORY_K_TURNS` 轮消息临时构建记忆，之后自动落库。
 
 ## 运行日志
 

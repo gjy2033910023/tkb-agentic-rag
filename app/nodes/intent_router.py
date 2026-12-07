@@ -61,7 +61,7 @@ def _build_intent_llm() -> ChatOpenAI:
     )
 
 
-def _content_text(message: AIMessage) -> str:
+def _content_text(message: AIMessage | HumanMessage) -> str:
     content = message.content
     if isinstance(content, str):
         return content
@@ -74,6 +74,25 @@ def _content_text(message: AIMessage) -> str:
                 parts.append(block["text"])
         return "\n".join(parts)
     return str(content)
+
+
+def _conversation_context(
+    messages: list[Any],
+    limit: int = 4,
+    max_chars: int = 500,
+) -> str:
+    lines: list[str] = []
+    for message in messages[:-1][-limit:]:
+        if isinstance(message, HumanMessage):
+            role = "用户"
+        elif isinstance(message, AIMessage):
+            role = "助手"
+        else:
+            continue
+        text = _content_text(message).strip()
+        if text:
+            lines.append(f"{role}：{text[:max_chars]}")
+    return "\n".join(lines)
 
 
 def parse_intent_label(text: str) -> bool:
@@ -92,12 +111,19 @@ def parse_intent_label(text: str) -> bool:
     return True
 
 
-def classify_intent(question: str, llm: ChatOpenAI | None = None) -> bool:
+def classify_intent(
+    question: str,
+    llm: ChatOpenAI | None = None,
+    context: str = "",
+) -> bool:
     model = llm or _build_intent_llm()
+    content = question
+    if context:
+        content = f"最近的对话：\n{context}\n\n当前问题：{question}"
     response = model.invoke(
         [
             SystemMessage(content=INTENT_SYSTEM_PROMPT),
-            HumanMessage(content=question),
+            HumanMessage(content=content),
         ]
     )
     if not isinstance(response, AIMessage):
@@ -106,10 +132,16 @@ def classify_intent(question: str, llm: ChatOpenAI | None = None) -> bool:
 
 
 def intent_router(state: dict[str, Any]) -> dict[str, Any]:
-    question = latest_user_text(state.get("messages", [])).strip()
+    messages = state.get("messages", [])
+    question = latest_user_text(messages).strip()
     if not question:
         return {"intent_related": True}
-    return {"intent_related": classify_intent(question)}
+    return {
+        "intent_related": classify_intent(
+            question,
+            context=_conversation_context(messages),
+        )
+    }
 
 
 def route_after_intent(state: dict[str, Any]) -> str:

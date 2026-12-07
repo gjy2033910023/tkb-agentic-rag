@@ -14,6 +14,10 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, quote_plus, unquote, urljoin
 
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
 BASE = os.getenv("CONFLUENCE_BASE", "https://confluence.example.com").rstrip("/")
 VOID_TAGS = {
     "area", "base", "br", "col", "embed", "hr", "img", "input",

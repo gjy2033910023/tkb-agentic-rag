@@ -15,12 +15,11 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
-from llm_options import thinking_extra_body
+from app.core.config import DEFAULT_BASE_URL, DEFAULT_MODEL, env_int
+from app.core.llm_options import thinking_extra_body
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-DEFAULT_MODEL = "qwen-plus"
 DEFAULT_MAX_TOKENS = 128000
 DEFAULT_K_TURNS = 2
 
@@ -48,20 +47,10 @@ SUMMARY_USER = """已有摘要：
 请输出合并后的会话摘要，不超过 1200 字。"""
 
 
-def _env_int(name: str, default: int, minimum: int = 1) -> int:
-    raw = os.getenv(name, "").strip()
-    if not raw:
-        return default
-    try:
-        return max(minimum, int(raw))
-    except ValueError as exc:
-        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
-
-
 def memory_limits() -> tuple[int, int]:
     return (
-        _env_int("MEMORY_MAX_TOKENS", DEFAULT_MAX_TOKENS),
-        _env_int("MEMORY_K_TURNS", DEFAULT_K_TURNS),
+        env_int("MEMORY_MAX_TOKENS", DEFAULT_MAX_TOKENS),
+        env_int("MEMORY_K_TURNS", DEFAULT_K_TURNS),
     )
 
 
@@ -258,21 +247,6 @@ def summarize_memory(
         return None
 
 
-def _persist_memory(conversation_id: Any, memory: dict[str, Any]) -> None:
-    if conversation_id is None:
-        return
-    try:
-        import database
-
-        database.save_conversation_memory(int(conversation_id), memory)
-    except Exception as exc:
-        logger.warning(
-            "Saving conversation memory failed: %s: %s",
-            type(exc).__name__,
-            exc,
-        )
-
-
 def compact_memory(state: dict[str, Any]) -> dict[str, Any]:
     messages = list(state.get("messages") or [])
     question, answer = _latest_exchange(messages)
@@ -314,5 +288,4 @@ def compact_memory(state: dict[str, Any]) -> dict[str, Any]:
             render_memory(new_summary, new_turns)
         ),
     }
-    _persist_memory(state.get("conversation_id"), new_memory)
     return {"memory": new_memory, "memory_tier": tier}

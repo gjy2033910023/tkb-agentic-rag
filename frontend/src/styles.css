@@ -332,18 +332,6 @@ body {
   font-size: 22px;
 }
 
-.empty p {
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.7;
-}
-
-.empty .empty-note {
-  margin-top: 10px;
-  font-size: 12px;
-  opacity: 0.8;
-}
-
 .empty-suggestions {
   display: flex;
   flex-direction: column;

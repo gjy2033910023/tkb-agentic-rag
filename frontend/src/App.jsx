@@ -435,13 +435,6 @@ export default function App() {
           {messages.length === 0 && !loading && (
             <div className="empty">
               <h2>基于知识库回答问题</h2>
-              <p>
-                混合检索（BM25 + 向量）→ RRF 融合 → Cross-Encoder
-                精排，答案会附带来源链接。
-              </p>
-              <p className="empty-note">
-                默认开启忠实性检查，单次问答通常需要 30–120 秒。
-              </p>
               <div className="empty-suggestions">
                 {SUGGESTIONS.map((item) => (
                   <button

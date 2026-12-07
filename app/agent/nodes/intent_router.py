@@ -7,12 +7,9 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
-from llm_options import thinking_extra_body
-
-from .apply_guardrail import latest_user_text
-
-DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-DEFAULT_MODEL = "qwen-plus"
+from app.agent.nodes.apply_guardrail import latest_user_text
+from app.core.config import DEFAULT_BASE_URL, DEFAULT_MODEL
+from app.core.llm_options import thinking_extra_body
 
 INTENT_SYSTEM_PROMPT = """你是意图分类器，判断用户问题是否与中望软件（ZWsoft）及其产品相关。
 

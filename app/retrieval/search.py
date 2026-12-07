@@ -16,7 +16,12 @@ from dotenv import load_dotenv
 from langchain_core.tools import tool
 from rank_bm25 import BM25Okapi
 
-from ingest_title_vectors import TitleEmbedder, clean_title, resolve_device
+from app.retrieval.embedding import (
+    DEFAULT_MODEL as DEFAULT_EMBEDDING_MODEL,
+    TitleEmbedder,
+    resolve_device,
+)
+from app.retrieval.text import clean_title
 
 load_dotenv()
 
@@ -24,7 +29,7 @@ __all__ = ["search_knowledge", "get_searcher"]
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://127.0.0.1:6333").rstrip("/")
 QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "tkb_title_baseline")
-EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5")
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
 EMBEDDING_DEVICE = os.getenv("EMBEDDING_DEVICE", "cpu")
 EMBEDDING_MAX_LENGTH = int(os.getenv("EMBEDDING_MAX_LENGTH", "512"))
 EMBEDDING_LOCAL_ONLY = os.getenv("EMBEDDING_LOCAL_FILES_ONLY", "true").lower() in {

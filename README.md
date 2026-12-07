@@ -57,8 +57,8 @@ TKB Agentic RAG 是一个以中望软件技术知识库（TKB）为公开示例�
 4. 如果你已经有按页面树导出的 `source-data`，执行以下命令完成入库；仓库不包含该目录，获取方式见[数据准备](#8-数据准备)：
 
    ```bash
-   python tag_products.py --data-dir source-data
-   python build_answer_text.py --data-dir source-data
+   python scripts/tag_products.py --data-dir source-data
+   python scripts/build_answer_text.py --data-dir source-data
    python -m app.cli.ingest_title_vectors --data-dir source-data
    ```
 
@@ -202,8 +202,9 @@ frontend/                     前端（React + Vite）
   vite.config.js              开发代理 /api -> 127.0.0.1:8000
   src/App.jsx                 登录、会话与对话界面
   src/styles.css
-build_answer_text.py          清洗 Confluence 页面正文并写入 answer_text
-tag_products.py               根据页面路径补充产品标签
+scripts/
+  build_answer_text.py        清洗 Confluence 页面正文并写入 answer_text
+  tag_products.py             根据页面路径补充产品标签
 eval/
   generate_questions.py       合成评测问题
   test/test_agent_recall.py   测试 Agent 召回能力
@@ -374,13 +375,13 @@ qdrant
 
 ```bash
 # 先小样本检查产品标签
-python tag_products.py --data-dir source-data --dry-run --samples 12
+python scripts/tag_products.py --data-dir source-data --dry-run --samples 12
 
 # 写入产品标签
-python tag_products.py --data-dir source-data
+python scripts/tag_products.py --data-dir source-data
 
 # 从 body.storage 清洗并写入 answer_text
-python build_answer_text.py --data-dir source-data
+python scripts/build_answer_text.py --data-dir source-data
 
 # 可选：先处理少量文件，验证模型下载和 Qdrant 连接
 python -m app.cli.ingest_title_vectors --data-dir source-data --limit 50
@@ -393,8 +394,8 @@ python -m app.cli.ingest_title_vectors --data-dir source-data
 
 - 入库前请确保 Qdrant 已启动；`--limit 50` 只是抽样验证，验证完成后仍需执行全量命令。
 - `app/cli/ingest_title_vectors.py` 会读取 `.env` 中的 `QDRANT_URL`、`QDRANT_COLLECTION`、`EMBEDDING_MODEL`、`EMBEDDING_MAX_LENGTH` 和 `EMBEDDING_LOCAL_FILES_ONLY`，也可以用命令行参数覆盖。
-- `tag_products.py` 默认原地修改页面 JSON。
-- `build_answer_text.py` 默认原地写入 `answer_text`，可先用 `--dry-run` 检查。
+- `scripts/tag_products.py` 默认原地修改页面 JSON。
+- `scripts/build_answer_text.py` 默认原地写入 `answer_text`，可先用 `--dry-run` 检查。
 - `app/cli/ingest_title_vectors.py` 首次运行会创建集合；重建集合时使用 `--recreate`，该参数会删除旧集合。
 - `python -m app.ingest_title_vectors` 作为兼容入口仍然可用，内部委托 `app.cli.ingest_title_vectors`。
 - `search_knowledge` 会从 Qdrant payload 构建本地 BM25 语料，并缓存到 `app/.cache/tkb_bm25_corpus.json.gz`。

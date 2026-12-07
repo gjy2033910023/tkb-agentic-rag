@@ -16,7 +16,7 @@ from urllib.parse import quote, quote_plus, unquote, urljoin
 
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).resolve().parent / ".env")
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 BASE = os.getenv("CONFLUENCE_BASE", "https://confluence.example.com").rstrip("/")
 VOID_TAGS = {

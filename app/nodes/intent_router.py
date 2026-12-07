@@ -7,6 +7,8 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
+from llm_options import thinking_extra_body
+
 from .apply_guardrail import latest_user_text
 
 DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
@@ -52,6 +54,10 @@ def _build_intent_llm() -> ChatOpenAI:
         temperature=0,
         timeout=30,
         max_retries=1,
+        extra_body=thinking_extra_body(
+            "INTENT_LLM_ENABLE_THINKING",
+            "MAIN_ENABLE_THINKING",
+        ),
     )
 
 

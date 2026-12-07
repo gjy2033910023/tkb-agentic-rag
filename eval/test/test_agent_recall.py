@@ -29,8 +29,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from agent_pipeline import MAX_SEARCHES, build_graph, build_system_prompt
-from tools.search_query import get_searcher
+from app.agent_pipeline import MAX_SEARCHES, build_graph, build_system_prompt
+from app.tools.search_query import get_searcher
 
 DEFAULT_DATA = PROJECT_ROOT / "eval" / "data" / "questions.jsonl"
 DEFAULT_RESULTS_DIR = Path(__file__).resolve().parent / "results"

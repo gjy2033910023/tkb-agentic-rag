@@ -19,6 +19,7 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
 from agent_tracing import TracingGraph, get_trace_logger
+from llm_options import thinking_extra_body
 from nodes.apply_guardrail import apply_guardrail, route_after_guardrail
 from nodes.check_faithfulness import check_faithfulness as run_faithfulness_check
 from nodes.intent_router import intent_router, route_after_intent
@@ -97,6 +98,7 @@ def _build_llm() -> ChatOpenAI:
         temperature=0,
         timeout=60,
         max_retries=2,
+        extra_body=thinking_extra_body("MAIN_ENABLE_THINKING"),
     )
 
 
@@ -113,6 +115,10 @@ def _build_check_llm() -> ChatOpenAI:
         temperature=0,
         timeout=60,
         max_retries=2,
+        extra_body=thinking_extra_body(
+            "CHECK_ENABLE_THINKING",
+            "MAIN_ENABLE_THINKING",
+        ),
     )
 
 

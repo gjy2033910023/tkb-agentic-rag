@@ -75,16 +75,23 @@ Agent 默认最多检索 5 轮。正常结束时会进入 `check_faithfulness`�
 ## 项目结构
 
 ```text
-agent_pipeline.py             LangGraph 主流程与命令行入口
-agent_tracing.py              可选完整结构化运行日志
-nodes/
-  apply_guardrail.py          提示词注入安全拦截
-  intent_router.py            中望软件相关意图识别
-  refuse_anwser.py            无关问题拒答
-  check_faithfulness.py       最终回答忠实性检查与一次自纠正
-tools/
-  search_query.py             混合检索工具 search_knowledge
-ingest_title_vectors.py       构建 Qdrant 标题向量库
+app/                          后端（Agent 运行时 + FastAPI 接口）
+  main.py                     FastAPI 入口，提供 /api/chat 与 /api/health
+  agent_pipeline.py           LangGraph 主流程与命令行入口
+  agent_tracing.py            可选完整结构化运行日志
+  ingest_title_vectors.py     构建 Qdrant 标题向量库
+  nodes/
+    apply_guardrail.py        提示词注入安全拦截
+    intent_router.py          中望软件相关意图识别
+    refuse_anwser.py          无关问题拒答
+    check_faithfulness.py     最终回答忠实性检查与一次自纠正
+  tools/
+    search_query.py           混合检索工具 search_knowledge
+frontend/                     前端（React + Vite）
+  index.html
+  vite.config.js              开发代理 /api -> 127.0.0.1:8000
+  src/App.jsx                 对话界面
+  src/styles.css
 build_answer_text.py          清洗 Confluence 页面正文并写入 answer_text
 tag_products.py               根据页面路径补充产品标签
 eval/
@@ -99,6 +106,7 @@ LICENSE                       MIT License
 ## 环境要求
 
 - Python 3.10+
+- Node.js 18+（仅前端开发与构建）
 - Qdrant 服务
 - 主模型 API Key（默认 DashScope / Qwen）
 - 本地已缓存的 BGE 向量模型
@@ -141,6 +149,8 @@ MAIN_MODEL=qwen-plus
 
 `check_faithfulness` 默认复用主模型配置。需要让它使用独立模型时，填写 `CHECK_API_KEY`、`CHECK_BASE_URL`、`CHECK_MODEL`；任意一项留空时会回退到对应的 `MAIN_*` 配置。
 
+DashScope 的 Qwen3 系列默认开启思考模式（`enable_thinking`），检查类调用会产生大量 reasoning token。设置 `MAIN_ENABLE_THINKING=false` 可关闭主模型的思考模式；`CHECK_ENABLE_THINKING`、`INTENT_LLM_ENABLE_THINKING` 留空时跟随 `MAIN_ENABLE_THINKING`。该参数通过 OpenAI 兼容接口的 `extra_body` 发送，只有显式填写 true/false 时才传出，因此切换到不支持该参数的模型供应商时保持留空即可；填写其他值会在启动时报错。
+
 主要配置项：
 
 | 变量 | 说明 | 默认值 |
@@ -148,9 +158,11 @@ MAIN_MODEL=qwen-plus
 | `MAIN_API_KEY` | 主模型 API Key | 必填 |
 | `MAIN_BASE_URL` | 主模型 OpenAI 兼容接口地址 | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
 | `MAIN_MODEL` | 主模型名称 | `qwen-plus` |
+| `MAIN_ENABLE_THINKING` | 主模型是否开启 Qwen 思考模式，留空不发送该参数 | 空 |
 | `CHECK_API_KEY` | 忠实性检查模型 Key，留空复用 `MAIN_API_KEY` | 空 |
 | `CHECK_BASE_URL` | 忠实性检查模型地址，留空复用 `MAIN_BASE_URL` | 空 |
 | `CHECK_MODEL` | 忠实性检查模型名，留空复用 `MAIN_MODEL` | 空 |
+| `CHECK_ENABLE_THINKING` | 忠实性检查模型思考模式，留空复用 `MAIN_ENABLE_THINKING` | 空 |
 | `QDRANT_URL` | Qdrant 地址 | `http://127.0.0.1:6333` |
 | `QDRANT_COLLECTION` | 向量集合名 | `tkb_title_baseline` |
 | `EMBEDDING_MODEL` | 标题向量模型 | `BAAI/bge-small-zh-v1.5` |
@@ -164,6 +176,7 @@ MAIN_MODEL=qwen-plus
 | `INTENT_LLM_API_KEY` | 意图识别模型 Key，留空复用 `MAIN_API_KEY` | 空 |
 | `INTENT_LLM_BASE_URL` | 意图识别模型地址，留空复用 `MAIN_BASE_URL` | 空 |
 | `INTENT_LLM_MODEL` | 意图识别模型名，留空复用 `MAIN_MODEL` | 空 |
+| `INTENT_LLM_ENABLE_THINKING` | 意图识别模型思考模式，留空复用 `MAIN_ENABLE_THINKING` | 空 |
 | `CONFLUENCE_BASE` | 页面链接和附件解析基地址 | `https://confluence.example.com` |
 
 旧版 `QWEN_API_KEY`、`QWEN_BASE_URL`、`QWEN_MODEL` 已移除；现有配置需要改为对应的 `MAIN_*` 变量。
@@ -231,35 +244,68 @@ python tag_products.py --data-dir source-data
 python build_answer_text.py --data-dir source-data
 
 # 建立标题向量库
-python ingest_title_vectors.py --data-dir source-data
+python -m app.ingest_title_vectors --data-dir source-data
 ```
 
 说明：
 
 - `tag_products.py` 默认原地修改页面 JSON。
 - `build_answer_text.py` 默认原地写入 `answer_text`，可先用 `--dry-run` 检查。
-- `ingest_title_vectors.py` 首次运行会创建集合；重建集合时使用 `--recreate`，该参数会删除旧集合。
+- `app/ingest_title_vectors.py` 首次运行会创建集合；重建集合时使用 `--recreate`，该参数会删除旧集合。
 - `search_knowledge` 会从 Qdrant payload 构建本地 BM25 语料，并缓存到 `.cache/tkb_bm25_corpus.json.gz`。
 - 如果 Qdrant 数据变了但点数没变，BM25 缓存可能不会自动失效，此时删除缓存文件后重新运行即可。
 
-## 运行 Agent
+## 运行服务
 
-直接提问：
+### 启动后端
 
 ```bash
-python agent_pipeline.py "中望CAD 打开图纸后文字变成问号怎么办？"
+uvicorn app.main:app --reload --port 8000
 ```
 
-进入交互式提问：
+启动时会预热检索：加载 BGE/精排模型并构建 BM25 语料，通常需要 20–40 秒，完成后日志会输出 `Retrieval warm-up complete`。预热失败（例如 Qdrant 未启动）不会阻止服务启动，只在首个请求时重试。
+
+接口：
+
+- `GET /api/health`：健康检查。
+- `POST /api/chat`：请求体 `{"question": "...", "max_searches": 5, "check_faithfulness": true}`，返回 `{"answer": "...", "elapsed_seconds": 1.23}`。
+
+`max_searches` 和 `check_faithfulness` 可省略，分别回退到 `MAX_SEARCHES` 和 `CHECK_FAITHFULNESS`。交互式 API 文档位于 <http://127.0.0.1:8000/docs>。
+
+### 启动前端（开发模式）
 
 ```bash
-python agent_pipeline.py
+cd frontend
+npm install
+npm run dev
 ```
 
-限制检索轮次：
+打开 <http://127.0.0.1:5173>。Vite 已监听 `0.0.0.0`，同一局域网内也可以用 `http://<本机IP>:5173` 访问，Vite 会把 `/api` 代理到 `http://127.0.0.1:8000`。如果其他机器仍无法访问，请检查防火墙是否放行 5173 端口。
+
+问答期间界面会显示已等待秒数和当前阶段提示（理解问题、检索知识库、生成回答、忠实性检查），避免长时间等待被误认为卡死。
+
+### 生产构建
 
 ```bash
-python agent_pipeline.py --max-searches 3 "中望3D 2025 如何编辑形位公差？"
+cd frontend
+npm run build
+```
+
+构建产物在 `frontend/dist`。之后启动 `uvicorn app.main:app --port 8000`，FastAPI 会直接在 `/` 提供前端页面；不需要再单独启动 Vite。
+
+### 命令行方式
+
+Agent 仍保留命令行入口：
+
+```bash
+# 直接提问
+python -m app.agent_pipeline "中望CAD 打开图纸后文字变成问号怎么办？"
+
+# 交互式提问
+python -m app.agent_pipeline
+
+# 限制检索轮次
+python -m app.agent_pipeline --max-searches 3 "中望3D 2025 如何编辑形位公差？"
 ```
 
 回答正文由模型生成，程序会自动附加来源标题和 URL。
@@ -269,11 +315,11 @@ python agent_pipeline.py --max-searches 3 "中望3D 2025 如何编辑形位公�
 默认不写日志。需要记录一次完整 Agent 运行时，可以通过命令行参数或环境变量开启：
 
 ```bash
-python agent_pipeline.py --log-dir logs/agent "中望CAD 打开图纸后文字变成问号怎么办？"
+python -m app.agent_pipeline --log-dir logs/agent "中望CAD 打开图纸后文字变成问号怎么办？"
 ```
 
 ```bash
-AGENT_LOG_DIR=logs/agent python agent_pipeline.py "中望CAD 打开图纸后文字变成问号怎么办？"
+AGENT_LOG_DIR=logs/agent python -m app.agent_pipeline "中望CAD 打开图纸后文字变成问号怎么办？"
 ```
 
 评测时也可以直接开启，不需要修改评测脚本：
@@ -299,7 +345,7 @@ logs/agent/<run_id>/
 
 ## 检索细节
 
-工具定义在 `tools/search_query.py`：
+工具定义在 `app/tools/search_query.py`：
 
 ```python
 search_knowledge(
@@ -326,7 +372,7 @@ search_knowledge(
 
 ### 安全拦截
 
-`nodes/apply_guardrail.py` 使用正则表达式识别常见提示词注入和越狱表达。命中后不会调用大模型，直接返回：
+`app/nodes/apply_guardrail.py` 使用正则表达式识别常见提示词注入和越狱表达。命中后不会调用大模型，直接返回：
 
 ```text
 请求被安全策略拦截。
@@ -334,10 +380,10 @@ search_knowledge(
 
 ### 意图路由
 
-`nodes/intent_router.py` 使用大模型把问题分为：
+`app/nodes/intent_router.py` 使用大模型把问题分为：
 
 - `RELATED`：与中望软件及其产品相关，进入检索 Agent。
-- `UNRELATED`：无关问题，进入 `nodes/refuse_anwser.py` 拒答。
+- `UNRELATED`：无关问题，进入 `app/nodes/refuse_anwser.py` 拒答。
 
 意图识别模型默认复用主模型配置；也可以通过 `INTENT_LLM_API_KEY`、`INTENT_LLM_BASE_URL`、`INTENT_LLM_MODEL` 使用独立模型。
 
@@ -349,14 +395,14 @@ search_knowledge(
 
 ## 忠实性检查
 
-`nodes/check_faithfulness.py` 在 Agent 正常结束、准备返回最终回答前，检查回答是否忠实于已获得的检索证据。该节点默认开启，可以通过环境变量或命令行关闭：
+`app/nodes/check_faithfulness.py` 在 Agent 正常结束、准备返回最终回答前，检查回答是否忠实于已获得的检索证据。该节点默认开启，可以通过环境变量或命令行关闭：
 
 ```dotenv
 CHECK_FAITHFULNESS=false
 ```
 
 ```bash
-python agent_pipeline.py --no-check-faithfulness "中望CAD 打开图纸后文字变成问号怎么办？"
+python -m app.agent_pipeline --no-check-faithfulness "中望CAD 打开图纸后文字变成问号怎么办？"
 ```
 
 行为说明：

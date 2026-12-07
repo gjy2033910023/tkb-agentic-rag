@@ -10,7 +10,7 @@ TKB Agentic RAG 是一个以中望软件技术知识库（TKB）为公开示例�
 
 <https://confluence.zwcad.com/display/TKB/Technical+Knowledge+Base>
 
-## 主要能力
+## 1. 主要能力
 
 - **LangGraph Agent 编排**：大模型自主决定检索关键词、检索轮次和最终回答。
 - **混合检索**：BM25 + 向量召回，经 RRF 融合后使用 Cross-Encoder 精排。
@@ -24,7 +24,7 @@ TKB Agentic RAG 是一个以中望软件技术知识库（TKB）为公开示例�
 - **召回评测**：内置 100 条模拟用户问题，以及完整的 Agent 召回测试脚本。
 - **版本区分**：评测问题覆盖产品版本差异，包括同功能不同版本的操作对比。
 
-## 快速开始
+## 2. 快速开始
 
 以下命令均在仓库根目录执行，适用于首次本地运行。需要 Python 3.10+、Docker（或本地 Qdrant）和一个可用的主模型 API Key。仓库不包含知识库数据，问答前必须先完成第 4 步入库。
 
@@ -54,7 +54,7 @@ TKB Agentic RAG 是一个以中望软件技术知识库（TKB）为公开示例�
      qdrant/qdrant
    ```
 
-4. 如果你已经有按页面树导出的 `source-data`，执行以下命令完成入库；仓库不包含该目录，获取方式见[数据准备](#数据准备)：
+4. 如果你已经有按页面树导出的 `source-data`，执行以下命令完成入库；仓库不包含该目录，获取方式见[数据准备](#8-数据准备)：
 
    ```bash
    python tag_products.py --data-dir source-data
@@ -87,7 +87,7 @@ TKB Agentic RAG 是一个以中望软件技术知识库（TKB）为公开示例�
 
 `.env.example` 默认允许首次运行自动下载 BGE 与 Cross-Encoder 模型；离线环境请预先缓存模型，并把 `EMBEDDING_LOCAL_FILES_ONLY`、`RERANK_LOCAL_FILES_ONLY` 改为 `true`。国内网络可设置 `HF_ENDPOINT=https://hf-mirror.com`。
 
-## 架构
+## 3. 架构
 
 ```text
 用户问题
@@ -142,7 +142,7 @@ Agent 默认最多检索 5 轮。正常结束时会进入 `check_faithfulness`�
 
 后端按 `api -> services -> agent / retrieval / repositories -> core` 分层；命令行入口复用 `services`、`agent` 和 `retrieval`；`observability` 作为横切模块记录可选运行日志。
 
-## 项目结构
+## 4. 项目结构
 
 ```text
 app/                          后端（FastAPI + LangGraph Agent）
@@ -213,7 +213,7 @@ requirements.txt              Python 依赖
 LICENSE                       MIT License
 ```
 
-## 环境要求
+## 5. 环境要求
 
 - Python 3.10+
 - Node.js 18+（仅前端开发与构建）
@@ -248,7 +248,7 @@ pip install -r requirements.txt
 
 如果需要 CUDA 版 PyTorch，请先按 <https://pytorch.org/get-started/locally/> 选择对应版本安装，再执行 `pip install -r requirements.txt`。
 
-## 配置
+## 6. 配置
 
 ```bash
 cp .env.example .env
@@ -326,7 +326,7 @@ DashScope 的 Qwen3 系列默认开启思考模式（`enable_thinking`），检�
 
 `.env` 包含真实密钥，已被 `.gitignore` 排除，不要提交到仓库。
 
-## 启动 Qdrant
+## 7. 启动 Qdrant
 
 使用 Docker：
 
@@ -346,7 +346,7 @@ QDRANT__TELEMETRY_DISABLED=true \
 qdrant
 ```
 
-## 数据准备
+## 8. 数据准备
 
 仓库**不包含**完整的 6466 个源页面 JSON、Qdrant 存储目录和 BM25 缓存。如果只验证安装，可以跳过本节；但问答功能需要先准备数据并完成入库，否则检索不到知识库内容。
 
@@ -400,9 +400,9 @@ python -m app.cli.ingest_title_vectors --data-dir source-data
 - `search_knowledge` 会从 Qdrant payload 构建本地 BM25 语料，并缓存到 `app/.cache/tkb_bm25_corpus.json.gz`。
 - 如果 Qdrant 数据变了但点数没变，BM25 缓存可能不会自动失效，此时删除缓存文件后重新运行即可。
 
-## 运行服务
+## 9. 运行服务
 
-### 启动后端
+### 9.1 启动后端
 
 ```bash
 uvicorn app.main:app --reload --port 8000
@@ -424,7 +424,7 @@ uvicorn app.main:app --reload --port 8000
 
 `max_searches` 和 `check_faithfulness` 可省略，分别回退到 `MAX_SEARCHES` 和 `CHECK_FAITHFULNESS`。同一 `conversation_id` 下的追问会注入该会话的压缩记忆；省略 `conversation_id` 时会先创建新会话。交互式 API 文档位于 <http://127.0.0.1:8000/docs>。
 
-### 启动前端（开发模式）
+### 9.2 启动前端（开发模式）
 
 ```bash
 cd frontend
@@ -436,7 +436,7 @@ npm run dev
 
 问答期间界面会显示已等待秒数和当前阶段提示（理解问题、检索知识库、生成回答、忠实性检查），避免长时间等待被误认为卡死。
 
-### 生产构建
+### 9.3 生产构建
 
 ```bash
 cd frontend
@@ -445,7 +445,7 @@ npm run build
 
 构建产物在 `frontend/dist`。之后启动 `uvicorn app.main:app --port 8000`，FastAPI 会直接在 `/` 提供前端页面；不需要再单独启动 Vite。
 
-### 命令行方式
+### 9.4 命令行方式
 
 Agent 仍保留命令行入口：
 
@@ -462,7 +462,9 @@ python -m app.cli.agent --max-searches 3 "中望3D 2025 如何编辑形位公差
 
 `python -m app.agent_pipeline` 作为兼容入口仍然可用，内部委托 `app.cli.agent`。回答正文由模型生成，程序会自动附加来源标题和 URL。
 
-## 用户与历史会话
+## 10. 实现细节
+
+### 10.1 用户与历史会话
 
 - 使用用户名 + 密码注册和登录；密码通过 PBKDF2-HMAC-SHA256 加盐哈希后存入 SQLite。
 - 登录状态使用 HttpOnly Cookie `tkb_session`，有效期 7 天，退出登录会立即失效。
@@ -471,7 +473,7 @@ python -m app.cli.agent --max-searches 3 "中望3D 2025 如何编辑形位公差
 - 数据默认保存在 `.data/app.db`，可通过 `APP_DB_PATH` 修改；该目录已加入 `.gitignore`，删除数据库文件会清空全部用户、会话和记忆。
 - 当前最小版本不包含邮箱验证、找回密码、会话重命名和会话搜索。
 
-## 会话记忆压缩
+### 10.2 会话记忆压缩
 
 每次正常回答或达到检索上限后，`app/agent/nodes/compact_memory.py` 会把当前问答追加到会话记忆，并按 token 利用率选择压缩级别；`app/services/chat_service.py` 在 Agent 返回后把新记忆写入 SQLite：
 
@@ -491,7 +493,91 @@ python -m app.cli.agent --max-searches 3 "中望3D 2025 如何编辑形位公差
 - `compact_memory` 在回答返回前同步执行；意图拒答也会记录到会话记忆，安全拦截路径不更新记忆。
 - 旧会话如果还没有记忆记录，会先按最近 `MEMORY_K_TURNS` 轮消息临时构建记忆，之后自动落库。
 
-## 运行日志
+### 10.3 检索细节
+
+工具定义在 `app/retrieval/search.py`：
+
+```python
+search_knowledge(
+    query: str,
+    top_k: int = 5,
+    product: str | None = None,
+    doc_type: str | None = None,
+)
+```
+
+检索流程：
+
+1. **向量召回**：使用 BGE 对页面标题编码，在 Qdrant 中检索。
+2. **BM25 召回**：对标题和 `answer_text` 分词后做词法检索。
+3. **RRF 融合**：融合两路排名，默认 `RRF_K=60`。
+4. **Cross-Encoder 精排**：对融合候选重新打分。
+5. **返回结果**：包含 `page_id`、标题、URL、产品元信息、`answer_text` 和检索诊断字段。
+
+`product` 会同时匹配 `product_family`、`product_line` 和 `product_tags`，并支持常见别名，例如“中望CAD”“ZWCAD”“中望3D”“ZW3D”。
+
+`doc_type` 目前仅保留参数兼容，不参与检索，因为 Qdrant payload 中没有该字段。
+
+### 10.4 安全与意图路由
+
+#### 10.4.1 安全拦截
+
+`app/agent/nodes/apply_guardrail.py` 使用正则表达式识别常见提示词注入和越狱表达。命中后不会调用大模型，直接返回：
+
+```text
+请求被安全策略拦截。
+```
+
+#### 10.4.2 意图路由
+
+`app/agent/nodes/intent_router.py` 使用大模型把问题分为：
+
+- `RELATED`：与中望软件及其产品相关，进入检索 Agent。
+- `UNRELATED`：无关问题，进入 `app/agent/nodes/refuse_anwser.py` 拒答。
+
+意图识别模型默认复用主模型配置；也可以通过 `INTENT_LLM_API_KEY`、`INTENT_LLM_BASE_URL`、`INTENT_LLM_MODEL` 使用独立模型。
+
+拒答回复为：
+
+```text
+抱歉，我只能回答与中望软件（ZWsoft）产品及技术支持相关的问题。
+```
+
+### 10.5 忠实性检查
+
+`app/agent/nodes/check_faithfulness.py` 在 Agent 正常结束、准备返回最终回答前，检查回答是否忠实于已获得的检索证据。该节点默认开启，可以通过环境变量或命令行关闭：
+
+```dotenv
+CHECK_FAITHFULNESS=false
+```
+
+```bash
+python -m app.cli.agent --no-check-faithfulness "中望CAD 打开图纸后文字变成问号怎么办？"
+```
+
+行为说明：
+
+- 检查器默认复用 `MAIN_*` 主模型配置；也可以通过 `CHECK_API_KEY`、`CHECK_BASE_URL`、`CHECK_MODEL` 使用独立模型。
+- 只检查 Agent 正常结束的回答；达到最大检索轮次后由 `force_answer` 退出时不进入该节点。
+- 没有调用过 `search_knowledge`、没有可用证据时跳过检查，保留原回答。
+- 证据取检索结果 Top 6，每条 `answer_text` 最多截断到 3000 字。
+- 回答不忠实时先让模型仅依据证据自纠正一次，再复查；复查仍不忠实则返回固定拒答。
+- 检查器调用失败或返回无法解析的 JSON 时，保留当前回答，并在状态和日志中记录 `unchecked`。
+- 忠实性拒答不会附加来源链接；检查结果写入 LangGraph 状态的 `faithfulness` 字段，开启运行日志时也会完整保存。
+
+评测时如需关闭检查以减少额外模型调用：
+
+```bash
+CHECK_FAITHFULNESS=false python eval/test/test_agent_recall.py --limit 10
+```
+
+---
+
+## 11. 调试与评测
+
+以下内容与部署和日常使用相对独立，主要用于调试、效果评估和问题排查。
+
+### 11.1 运行日志
 
 默认不写日志。需要记录一次完整 Agent 运行时，可以通过命令行参数或环境变量开启：
 
@@ -524,85 +610,7 @@ logs/agent/<run_id>/
 
 同一进程内多次调用会复用同一个 `run_id`，按 `turn-0001`、`turn-0002` 递增；不同进程各自生成独立运行目录。日志可能包含完整知识库正文和用户问题，不会记录 `.env` 或 API Key；`logs/` 已加入 `.gitignore`，不要提交。
 
-## 检索细节
-
-工具定义在 `app/retrieval/search.py`：
-
-```python
-search_knowledge(
-    query: str,
-    top_k: int = 5,
-    product: str | None = None,
-    doc_type: str | None = None,
-)
-```
-
-检索流程：
-
-1. **向量召回**：使用 BGE 对页面标题编码，在 Qdrant 中检索。
-2. **BM25 召回**：对标题和 `answer_text` 分词后做词法检索。
-3. **RRF 融合**：融合两路排名，默认 `RRF_K=60`。
-4. **Cross-Encoder 精排**：对融合候选重新打分。
-5. **返回结果**：包含 `page_id`、标题、URL、产品元信息、`answer_text` 和检索诊断字段。
-
-`product` 会同时匹配 `product_family`、`product_line` 和 `product_tags`，并支持常见别名，例如“中望CAD”“ZWCAD”“中望3D”“ZW3D”。
-
-`doc_type` 目前仅保留参数兼容，不参与检索，因为 Qdrant payload 中没有该字段。
-
-## 安全与意图路由
-
-### 安全拦截
-
-`app/agent/nodes/apply_guardrail.py` 使用正则表达式识别常见提示词注入和越狱表达。命中后不会调用大模型，直接返回：
-
-```text
-请求被安全策略拦截。
-```
-
-### 意图路由
-
-`app/agent/nodes/intent_router.py` 使用大模型把问题分为：
-
-- `RELATED`：与中望软件及其产品相关，进入检索 Agent。
-- `UNRELATED`：无关问题，进入 `app/agent/nodes/refuse_anwser.py` 拒答。
-
-意图识别模型默认复用主模型配置；也可以通过 `INTENT_LLM_API_KEY`、`INTENT_LLM_BASE_URL`、`INTENT_LLM_MODEL` 使用独立模型。
-
-拒答回复为：
-
-```text
-抱歉，我只能回答与中望软件（ZWsoft）产品及技术支持相关的问题。
-```
-
-## 忠实性检查
-
-`app/agent/nodes/check_faithfulness.py` 在 Agent 正常结束、准备返回最终回答前，检查回答是否忠实于已获得的检索证据。该节点默认开启，可以通过环境变量或命令行关闭：
-
-```dotenv
-CHECK_FAITHFULNESS=false
-```
-
-```bash
-python -m app.cli.agent --no-check-faithfulness "中望CAD 打开图纸后文字变成问号怎么办？"
-```
-
-行为说明：
-
-- 检查器默认复用 `MAIN_*` 主模型配置；也可以通过 `CHECK_API_KEY`、`CHECK_BASE_URL`、`CHECK_MODEL` 使用独立模型。
-- 只检查 Agent 正常结束的回答；达到最大检索轮次后由 `force_answer` 退出时不进入该节点。
-- 没有调用过 `search_knowledge`、没有可用证据时跳过检查，保留原回答。
-- 证据取检索结果 Top 6，每条 `answer_text` 最多截断到 3000 字。
-- 回答不忠实时先让模型仅依据证据自纠正一次，再复查；复查仍不忠实则返回固定拒答。
-- 检查器调用失败或返回无法解析的 JSON 时，保留当前回答，并在状态和日志中记录 `unchecked`。
-- 忠实性拒答不会附加来源链接；检查结果写入 LangGraph 状态的 `faithfulness` 字段，开启运行日志时也会完整保存。
-
-评测时如需关闭检查以减少额外模型调用：
-
-```bash
-CHECK_FAITHFULNESS=false python eval/test/test_agent_recall.py --limit 10
-```
-
-## 召回评测
+### 11.2 召回评测
 
 仓库内置 100 条单轮模拟用户问题，位于 `eval/data/`：
 
@@ -620,7 +628,7 @@ eval/data/questions.json    同内容 JSON 数组
 eval/data/stats.json        数据统计和生成参数
 ```
 
-### 重新生成评测数据
+#### 11.2.1 重新生成评测数据
 
 需要先准备 `source-data` 并配置主模型 API：
 
@@ -632,7 +640,7 @@ python eval/generate_questions.py --dry-run
 python eval/generate_questions.py --workers 4
 ```
 
-### 测试 Agent 召回能力
+#### 11.2.2 测试 Agent 召回能力
 
 运行前请确保 Qdrant 已启动，并在 `.env` 中配置好 `MAIN_API_KEY`。脚本会调用意图模型和 Agent，跑完整 100 题会产生较多 API 请求。
 
@@ -670,9 +678,9 @@ eval/test/results/agent_recall_<时间戳>.json
 
 该目录已加入 `.gitignore`。
 
-## 常见问题
+### 11.3 常见问题
 
-### 启动后提问提示检索索引未就绪，或回答没有来源
+#### 11.3.1 启动后提问提示检索索引未就绪，或回答没有来源
 
 依次检查：
 
@@ -682,23 +690,23 @@ eval/test/results/agent_recall_<时间戳>.json
 
 服务启动时的检索预热失败不会阻止后端启动，但第一个请求仍会重试；如果仍然失败，请查看后端日志中的 Qdrant 或模型错误。
 
-### 首次运行卡在下载模型，或提示 local_files_only
+#### 11.3.2 首次运行卡在下载模型，或提示 local_files_only
 
 确认 `.env` 中 `EMBEDDING_LOCAL_FILES_ONLY` 和 `RERANK_LOCAL_FILES_ONLY` 为 `false`；国内网络可设置 `HF_ENDPOINT=https://hf-mirror.com`。离线机器需要提前把两个模型缓存到 Hugging Face 缓存目录，再改为 `true`。
 
-### 更新了 Qdrant 数据但检索结果没变
+#### 11.3.3 更新了 Qdrant 数据但检索结果没变
 
 BM25 语料缓存在 `app/.cache/tkb_bm25_corpus.json.gz`。如果 Qdrant 集合点数没有变化，缓存不会自动失效；停止服务后删除该文件，再重新启动或发起检索。
 
-### Qdrant 报存储目录被占用
+#### 11.3.4 Qdrant 报存储目录被占用
 
 同一个 `qdrant_storage` 只能由一个 Qdrant 进程使用。先停止已有 Qdrant 容器或进程，再重新启动；不要为了解锁而删除 `qdrant_storage`，否则会丢失已入库的向量。
 
-### 前端页面打不开
+#### 11.3.5 前端页面打不开
 
 开发模式需要同时运行后端和 `npm run dev`，并访问 <http://127.0.0.1:5173>；生产模式需要先执行 `npm run build`，再通过后端 <http://127.0.0.1:8000/> 访问。局域网访问时请检查防火墙是否放行 5173 或 8000 端口。
 
-## 数据来源与许可
+## 12. 数据来源与许可
 
 - 知识库来源：<https://confluence.zwcad.com/display/TKB/Technical+Knowledge+Base>
 - 仓库包含源代码、评测问题及参考页面元数据，不包含完整源页面正文、Qdrant 存储目录和本地缓存。

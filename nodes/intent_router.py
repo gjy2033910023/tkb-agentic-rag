@@ -29,12 +29,12 @@ def _setting(name: str, fallback: str) -> str:
 
 
 def _intent_llm_settings() -> tuple[str, str, str]:
-    api_key = _setting("INTENT_LLM_API_KEY", os.getenv("QWEN_API_KEY", "").strip())
+    api_key = _setting("INTENT_LLM_API_KEY", os.getenv("MAIN_API_KEY", "").strip())
     base_url = _setting(
         "INTENT_LLM_BASE_URL",
-        _setting("QWEN_BASE_URL", DEFAULT_BASE_URL),
+        _setting("MAIN_BASE_URL", DEFAULT_BASE_URL),
     )
-    model = _setting("INTENT_LLM_MODEL", _setting("QWEN_MODEL", DEFAULT_MODEL))
+    model = _setting("INTENT_LLM_MODEL", _setting("MAIN_MODEL", DEFAULT_MODEL))
     return api_key, base_url, model
 
 
@@ -42,7 +42,7 @@ def _build_intent_llm() -> ChatOpenAI:
     api_key, base_url, model = _intent_llm_settings()
     if not api_key:
         raise RuntimeError(
-            "INTENT_LLM_API_KEY and QWEN_API_KEY are both empty. "
+            "INTENT_LLM_API_KEY and MAIN_API_KEY are both empty. "
             "Set one of them in .env."
         )
     return ChatOpenAI(

@@ -704,14 +704,14 @@ def build_record(task: Task, question: str, fallback: bool, error: str) -> dict[
 
 
 def build_llm(model: str) -> ChatOpenAI:
-    api_key = os.getenv("QWEN_API_KEY", "").strip()
+    api_key = os.getenv("MAIN_API_KEY", "").strip()
     if not api_key:
-        raise RuntimeError("QWEN_API_KEY is not set in .env")
+        raise RuntimeError("MAIN_API_KEY is not set in .env")
     return ChatOpenAI(
         model=model,
         api_key=api_key,
         base_url=os.getenv(
-            "QWEN_BASE_URL",
+            "MAIN_BASE_URL",
             "https://dashscope.aliyuncs.com/compatible-mode/v1",
         ),
         temperature=0.7,
@@ -782,7 +782,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--model", default=os.getenv("QWEN_MODEL", DEFAULT_MODEL))
+    parser.add_argument("--model", default=os.getenv("MAIN_MODEL", DEFAULT_MODEL))
     parser.add_argument("--seed", type=int, default=20261207)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--dry-run", action="store_true", help="Select pages only, without calling the LLM")

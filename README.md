@@ -12,6 +12,7 @@
 - **混合检索**：BM25 + 向量召回，经 RRF 融合后使用 Cross-Encoder 精排。
 - **产品过滤**：按 `product_family`、`product_line`、`product_tags` 过滤，避免跨产品误召回。
 - **多轮检索**：证据不足时自动改写查询继续检索，默认最多 5 轮。
+- **忠实性检查**：正常回答后检查证据支持，必要时自纠正一次；可配置关闭，默认开启。
 - **安全拦截**：正则匹配常见提示词注入和越狱表达，命中后直接返回固定安全回复。
 - **意图路由**：使用大模型判断问题是否与中望软件相关，无关问题走拒答节点。
 - **来源引用**：回答自动附带命中文档的标题和 URL。
@@ -38,7 +39,7 @@ apply_guardrail（正则安全拦截）
          +-- 相关
                |
                v
-         agent（Qwen）
+         agent（主模型，默认 Qwen）
                |
                +--> search_knowledge(query, top_k, product?)
                |          |
@@ -58,19 +59,29 @@ apply_guardrail（正则安全拦截）
                       |
                       +-- 不足且未达上限 --> 再次检索
                       |
-                      +-- 足够或达到上限 --> 最终回答 + 来源
+                      +-- 正常结束 --> check_faithfulness
+                      |                   |
+                      |                   +-- 忠实 --> 最终回答 + 来源
+                      |                   +-- 不忠实 --> 自纠正一次
+                      |                                      |
+                      |                                      +-- 复查通过 --> 最终回答 + 来源
+                      |                                      +-- 仍不忠实 --> 固定拒答
+                      |
+                      +-- 达到上限 --> force_answer --> 最终回答 + 来源（跳过检查）
 ```
 
-Agent 默认最多检索 5 轮。达到上限后，程序会要求模型基于已有证据直接回答。
+Agent 默认最多检索 5 轮。正常结束时会进入 `check_faithfulness`；如果达到检索上限后由 `force_answer` 直接退出，则跳过忠实性检查并直接结束。
 
 ## 项目结构
 
 ```text
 agent_pipeline.py             LangGraph 主流程与命令行入口
+agent_tracing.py              可选完整结构化运行日志
 nodes/
   apply_guardrail.py          提示词注入安全拦截
   intent_router.py            中望软件相关意图识别
   refuse_anwser.py            无关问题拒答
+  check_faithfulness.py       最终回答忠实性检查与一次自纠正
 tools/
   search_query.py             混合检索工具 search_knowledge
 ingest_title_vectors.py       构建 Qdrant 标题向量库
@@ -89,7 +100,7 @@ LICENSE                       MIT License
 
 - Python 3.10+
 - Qdrant 服务
-- Qwen / DashScope API Key
+- 主模型 API Key（默认 DashScope / Qwen）
 - 本地已缓存的 BGE 向量模型
 - 本地已缓存的 Cross-Encoder 精排模型
 
@@ -115,36 +126,47 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-至少填写 Qwen API Key：
+至少填写主模型 API Key：
 
 ```dotenv
-QWEN_API_KEY=your-key
+MAIN_API_KEY=your-key
 ```
 
 默认使用 DashScope 的 OpenAI 兼容接口和 `qwen-plus` 模型。需要切换模型或网关时，修改：
 
 ```dotenv
-QWEN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-QWEN_MODEL=qwen-plus
+MAIN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+MAIN_MODEL=qwen-plus
 ```
+
+`check_faithfulness` 默认复用主模型配置。需要让它使用独立模型时，填写 `CHECK_API_KEY`、`CHECK_BASE_URL`、`CHECK_MODEL`；任意一项留空时会回退到对应的 `MAIN_*` 配置。
 
 主要配置项：
 
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
+| `MAIN_API_KEY` | 主模型 API Key | 必填 |
+| `MAIN_BASE_URL` | 主模型 OpenAI 兼容接口地址 | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| `MAIN_MODEL` | 主模型名称 | `qwen-plus` |
+| `CHECK_API_KEY` | 忠实性检查模型 Key，留空复用 `MAIN_API_KEY` | 空 |
+| `CHECK_BASE_URL` | 忠实性检查模型地址，留空复用 `MAIN_BASE_URL` | 空 |
+| `CHECK_MODEL` | 忠实性检查模型名，留空复用 `MAIN_MODEL` | 空 |
 | `QDRANT_URL` | Qdrant 地址 | `http://127.0.0.1:6333` |
 | `QDRANT_COLLECTION` | 向量集合名 | `tkb_title_baseline` |
 | `EMBEDDING_MODEL` | 标题向量模型 | `BAAI/bge-small-zh-v1.5` |
 | `RERANK_MODEL` | Cross-Encoder 精排模型 | `mixedbread-ai/mxbai-rerank-xsmall-v1` |
 | `MAX_SEARCHES` | Agent 最大检索轮次 | `5` |
+| `CHECK_FAITHFULNESS` | 正常结束时是否执行忠实性检查 | `true` |
 | `DEFAULT_TOP_K` | 工具默认返回条数 | `5` |
 | `VECTOR_CANDIDATES` | 向量召回候选数 | `30` |
 | `BM25_CANDIDATES` | BM25 召回候选数 | `30` |
 | `RERANK_CANDIDATES` | 精排候选数 | `10` |
-| `INTENT_LLM_API_KEY` | 意图识别模型 Key，留空复用主模型 | 空 |
-| `INTENT_LLM_BASE_URL` | 意图识别模型地址，留空复用主模型 | 空 |
-| `INTENT_LLM_MODEL` | 意图识别模型名，留空复用主模型 | 空 |
+| `INTENT_LLM_API_KEY` | 意图识别模型 Key，留空复用 `MAIN_API_KEY` | 空 |
+| `INTENT_LLM_BASE_URL` | 意图识别模型地址，留空复用 `MAIN_BASE_URL` | 空 |
+| `INTENT_LLM_MODEL` | 意图识别模型名，留空复用 `MAIN_MODEL` | 空 |
 | `CONFLUENCE_BASE` | 页面链接和附件解析基地址 | `https://confluence.example.com` |
+
+旧版 `QWEN_API_KEY`、`QWEN_BASE_URL`、`QWEN_MODEL` 已移除；现有配置需要改为对应的 `MAIN_*` 变量。
 
 如需解析公开 TKB 的真实页面链接，设置：
 
@@ -242,6 +264,39 @@ python agent_pipeline.py --max-searches 3 "中望3D 2025 如何编辑形位公�
 
 回答正文由模型生成，程序会自动附加来源标题和 URL。
 
+## 运行日志
+
+默认不写日志。需要记录一次完整 Agent 运行时，可以通过命令行参数或环境变量开启：
+
+```bash
+python agent_pipeline.py --log-dir logs/agent "中望CAD 打开图纸后文字变成问号怎么办？"
+```
+
+```bash
+AGENT_LOG_DIR=logs/agent python agent_pipeline.py "中望CAD 打开图纸后文字变成问号怎么办？"
+```
+
+评测时也可以直接开启，不需要修改评测脚本：
+
+```bash
+AGENT_LOG_DIR=logs/agent python eval/test/test_agent_recall.py --limit 10
+```
+
+日志目录结构：
+
+```text
+logs/agent/<run_id>/
+  meta.json          本次运行的模型、轮次上限、进程和工作目录
+  run.jsonl          每个问题一行摘要
+  turns/
+    turn-0001.json   第 1 个问题的完整结构化日志
+    turn-0002.json   第 2 个问题，依此类推
+```
+
+每个 `turn-*.json` 保存完整的 System、Human、AI、Tool 消息、工具调用参数、工具返回内容、`search_count`、安全拦截和意图路由状态、最终回答、耗时及异常信息。工具返回中的 `answer_text` 不截断。
+
+同一进程内多次调用会复用同一个 `run_id`，按 `turn-0001`、`turn-0002` 递增；不同进程各自生成独立运行目录。日志可能包含完整知识库正文和用户问题，不会记录 `.env` 或 API Key；`logs/` 已加入 `.gitignore`，不要提交。
+
 ## 检索细节
 
 工具定义在 `tools/search_query.py`：
@@ -284,12 +339,40 @@ search_knowledge(
 - `RELATED`：与中望软件及其产品相关，进入检索 Agent。
 - `UNRELATED`：无关问题，进入 `nodes/refuse_anwser.py` 拒答。
 
-意图识别模型默认复用主 Qwen 配置；也可以通过 `INTENT_LLM_API_KEY`、`INTENT_LLM_BASE_URL`、`INTENT_LLM_MODEL` 使用独立模型。
+意图识别模型默认复用主模型配置；也可以通过 `INTENT_LLM_API_KEY`、`INTENT_LLM_BASE_URL`、`INTENT_LLM_MODEL` 使用独立模型。
 
 拒答回复为：
 
 ```text
 抱歉，我只能回答与中望软件（ZWsoft）产品及技术支持相关的问题。
+```
+
+## 忠实性检查
+
+`nodes/check_faithfulness.py` 在 Agent 正常结束、准备返回最终回答前，检查回答是否忠实于已获得的检索证据。该节点默认开启，可以通过环境变量或命令行关闭：
+
+```dotenv
+CHECK_FAITHFULNESS=false
+```
+
+```bash
+python agent_pipeline.py --no-check-faithfulness "中望CAD 打开图纸后文字变成问号怎么办？"
+```
+
+行为说明：
+
+- 检查器默认复用 `MAIN_*` 主模型配置；也可以通过 `CHECK_API_KEY`、`CHECK_BASE_URL`、`CHECK_MODEL` 使用独立模型。
+- 只检查 Agent 正常结束的回答；达到最大检索轮次后由 `force_answer` 退出时不进入该节点。
+- 没有调用过 `search_knowledge`、没有可用证据时跳过检查，保留原回答。
+- 证据取检索结果 Top 6，每条 `answer_text` 最多截断到 3000 字。
+- 回答不忠实时先让模型仅依据证据自纠正一次，再复查；复查仍不忠实则返回固定拒答。
+- 检查器调用失败或返回无法解析的 JSON 时，保留当前回答，并在状态和日志中记录 `unchecked`。
+- 忠实性拒答不会附加来源链接；检查结果写入 LangGraph 状态的 `faithfulness` 字段，开启运行日志时也会完整保存。
+
+评测时如需关闭检查以减少额外模型调用：
+
+```bash
+CHECK_FAITHFULNESS=false python eval/test/test_agent_recall.py --limit 10
 ```
 
 ## 召回评测
@@ -312,7 +395,7 @@ eval/data/stats.json        数据统计和生成参数
 
 ### 重新生成评测数据
 
-需要先准备 `source-data` 并配置 Qwen API：
+需要先准备 `source-data` 并配置主模型 API：
 
 ```bash
 # 只做页面选择，不调用大模型
@@ -324,7 +407,7 @@ python eval/generate_questions.py --workers 4
 
 ### 测试 Agent 召回能力
 
-运行前请确保 Qdrant 已启动，并在 `.env` 中配置好 `QWEN_API_KEY`。脚本会调用意图模型和 Agent，跑完整 100 题会产生较多 API 请求。
+运行前请确保 Qdrant 已启动，并在 `.env` 中配置好 `MAIN_API_KEY`。脚本会调用意图模型和 Agent，跑完整 100 题会产生较多 API 请求。
 
 ```bash
 # 全量 100 题
@@ -340,12 +423,17 @@ python eval/test/test_agent_recall.py --ids single-001,multi-001
 python eval/test/test_agent_recall.py --recall-k 5 --max-searches 5
 ```
 
-脚本会跑完整的 `agent_pipeline`，从 Agent 实际调用 `search_knowledge` 的返回结果中计算：
+脚本会跑完整的 `agent_pipeline`，并分别统计第一轮和最后一轮 `search_knowledge` 的召回指标：
 
-- `Recall@K`：参考页面出现在任一检索调用前 K 名即算命中。
-- `FullHit@K`：该题所有参考页面都在前 K 名内。
-- `MRR@K`：参考页面排名倒数的均值，未进前 K 记 0。
-- 平均检索轮次、多轮检索题占比、拒答/拦截/报错数量。
+- `First Recall@K`：第一次检索的前 K 名召回率，只统计实际检索至少 2 次的题目。
+- `Last Recall@K`：最后一次检索的前 K 名召回率，统计实际检索至少 1 次的题目。
+- `FullHit@K`：该轮前 K 名是否同时包含全部参考页面；多知识题必须全部命中。
+- `MRR@K`：该轮每个参考页面排名倒数的均值，未进前 K 记 0。
+- 只有 1 次检索的题目只计入最后一轮；拒答、拦截、报错等 0 次检索题不进入第一轮/最后一轮指标。
+- 检索轮次表会报告总检索轮次、平均轮次、实际检索题占比和多轮检索题占比。
+- `AvgCalls` 包含 0 次检索题；`AvgSearched` 只对实际发生检索的题目求平均。
+
+每轮指标独立计算，不会合并多轮结果，也不会取多轮中的最好排名。
 
 结果按“单知识 / 多知识 / 总体”分别输出，默认写入：
 

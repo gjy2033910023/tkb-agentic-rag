@@ -18,7 +18,9 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
+from agent_tracing import TracingGraph, get_trace_logger
 from nodes.apply_guardrail import apply_guardrail, route_after_guardrail
+from nodes.check_faithfulness import check_faithfulness as run_faithfulness_check
 from nodes.intent_router import intent_router, route_after_intent
 from nodes.refuse_anwser import refuse_anwser
 from tools.search_query import search_knowledge
@@ -26,6 +28,34 @@ from tools.search_query import search_knowledge
 load_dotenv()
 
 MAX_SEARCHES = int(os.getenv("MAX_SEARCHES", "5"))
+CHECK_FAITHFULNESS = os.getenv("CHECK_FAITHFULNESS", "true").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+DEFAULT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+DEFAULT_MODEL = "qwen-plus"
+
+
+def _setting(name: str, fallback: str = "") -> str:
+    return os.getenv(name, "").strip() or fallback
+
+
+def _main_llm_settings() -> tuple[str, str, str]:
+    return (
+        _setting("MAIN_API_KEY"),
+        _setting("MAIN_BASE_URL", DEFAULT_BASE_URL),
+        _setting("MAIN_MODEL", DEFAULT_MODEL),
+    )
+
+
+def _check_llm_settings() -> tuple[str, str, str]:
+    return (
+        _setting("CHECK_API_KEY") or _setting("MAIN_API_KEY"),
+        _setting("CHECK_BASE_URL") or _setting("MAIN_BASE_URL", DEFAULT_BASE_URL),
+        _setting("CHECK_MODEL") or _setting("MAIN_MODEL", DEFAULT_MODEL),
+    )
 
 
 def build_system_prompt(max_searches: int = MAX_SEARCHES) -> str:
@@ -51,29 +81,53 @@ class AgentState(TypedDict):
     search_count: int
     guardrail_blocked: bool
     intent_related: bool
+    faithfulness: dict[str, Any] | None
 
 
 def _build_llm() -> ChatOpenAI:
-    api_key = os.getenv("QWEN_API_KEY", "").strip()
+    api_key, base_url, model = _main_llm_settings()
     if not api_key:
         raise RuntimeError(
-            "QWEN_API_KEY is not set. Copy .env.example to .env and fill in the Qwen API key."
+            "MAIN_API_KEY is not set. Copy .env.example to .env and fill in the main model API key."
         )
     return ChatOpenAI(
-        model=os.getenv("QWEN_MODEL", "qwen-plus"),
+        model=model,
         api_key=api_key,
-        base_url=os.getenv(
-            "QWEN_BASE_URL",
-            "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        ),
+        base_url=base_url,
         temperature=0,
         timeout=60,
         max_retries=2,
     )
 
 
-def build_graph(max_searches: int = MAX_SEARCHES):
+def _build_check_llm() -> ChatOpenAI:
+    api_key, base_url, model = _check_llm_settings()
+    if not api_key:
+        raise RuntimeError(
+            "CHECK_API_KEY and MAIN_API_KEY are both empty. Set one of them in .env."
+        )
+    return ChatOpenAI(
+        model=model,
+        api_key=api_key,
+        base_url=base_url,
+        temperature=0,
+        timeout=60,
+        max_retries=2,
+    )
+
+
+def build_graph(
+    max_searches: int = MAX_SEARCHES,
+    log_dir: str | os.PathLike[str] | None = None,
+    enable_faithfulness_check: bool | None = None,
+):
+    faithfulness_enabled = (
+        CHECK_FAITHFULNESS
+        if enable_faithfulness_check is None
+        else enable_faithfulness_check
+    )
     llm = _build_llm()
+    check_llm = _build_check_llm() if faithfulness_enabled else None
     llm_with_tools = llm.bind_tools([search_knowledge])
     tool_node = ToolNode([search_knowledge])
 
@@ -91,7 +145,7 @@ def build_graph(max_searches: int = MAX_SEARCHES):
     def route_after_agent(state: AgentState) -> str:
         last = state["messages"][-1]
         if not isinstance(last, AIMessage) or not last.tool_calls:
-            return END
+            return "check_faithfulness" if faithfulness_enabled else END
         if state.get("search_count", 0) >= max_searches:
             return "force_answer"
         return "tools"
@@ -107,6 +161,11 @@ def build_graph(max_searches: int = MAX_SEARCHES):
         response = llm.invoke([*state["messages"], note])
         return {"messages": [response]}
 
+    def faithfulness_node(state: AgentState) -> dict[str, Any]:
+        if check_llm is None:
+            return {}
+        return run_faithfulness_check(state, check_llm)
+
     builder = StateGraph(AgentState)
     builder.add_node("apply_guardrail", apply_guardrail)
     builder.add_node("intent_router", intent_router)
@@ -114,6 +173,8 @@ def build_graph(max_searches: int = MAX_SEARCHES):
     builder.add_node("agent", agent_node)
     builder.add_node("tools", tools_node)
     builder.add_node("force_answer", force_answer_node)
+    if faithfulness_enabled:
+        builder.add_node("check_faithfulness", faithfulness_node)
     builder.set_entry_point("apply_guardrail")
     builder.add_conditional_edges(
         "apply_guardrail",
@@ -126,14 +187,40 @@ def build_graph(max_searches: int = MAX_SEARCHES):
         {"agent": "agent", "refuse_anwser": "refuse_anwser"},
     )
     builder.add_edge("refuse_anwser", END)
-    builder.add_conditional_edges(
-        "agent",
-        route_after_agent,
-        {"tools": "tools", "force_answer": "force_answer", END: END},
-    )
+    agent_routes = {"tools": "tools", "force_answer": "force_answer"}
+    if faithfulness_enabled:
+        agent_routes["check_faithfulness"] = "check_faithfulness"
+    else:
+        agent_routes[END] = END
+    builder.add_conditional_edges("agent", route_after_agent, agent_routes)
     builder.add_edge("tools", "agent")
     builder.add_edge("force_answer", END)
-    return builder.compile()
+    if faithfulness_enabled:
+        builder.add_edge("check_faithfulness", END)
+    graph = builder.compile()
+
+    trace_dir = (
+        os.fspath(log_dir)
+        if log_dir is not None
+        else os.getenv("AGENT_LOG_DIR", "").strip()
+    )
+    if trace_dir:
+        metadata = {
+            "model": _setting("MAIN_MODEL", DEFAULT_MODEL),
+            "max_searches": max_searches,
+            "check_faithfulness": faithfulness_enabled,
+        }
+        if faithfulness_enabled:
+            metadata["check_model"] = (
+                _setting("CHECK_MODEL")
+                or _setting("MAIN_MODEL", DEFAULT_MODEL)
+            )
+        logger = get_trace_logger(
+            trace_dir,
+            metadata=metadata,
+        )
+        return TracingGraph(graph, logger)
+    return graph
 
 
 def _message_text(message: AnyMessage) -> str:
@@ -204,8 +291,17 @@ def format_sources(sources: list[dict[str, Any]], limit: int = 8) -> str:
     return "\n".join(lines)
 
 
-def answer_question(question: str, max_searches: int = MAX_SEARCHES) -> str:
-    graph = build_graph(max_searches=max_searches)
+def answer_question(
+    question: str,
+    max_searches: int = MAX_SEARCHES,
+    log_dir: str | os.PathLike[str] | None = None,
+    enable_faithfulness_check: bool | None = None,
+) -> str:
+    graph = build_graph(
+        max_searches=max_searches,
+        log_dir=log_dir,
+        enable_faithfulness_check=enable_faithfulness_check,
+    )
     result = graph.invoke(
         {
             "messages": [
@@ -215,11 +311,16 @@ def answer_question(question: str, max_searches: int = MAX_SEARCHES) -> str:
             "search_count": 0,
             "guardrail_blocked": False,
             "intent_related": True,
+            "faithfulness": None,
         },
         config={"recursion_limit": max(20, max_searches * 3 + 10)},
     )
     messages = result["messages"]
-    return _final_answer(messages) + format_sources(collect_sources(messages))
+    faithfulness = result.get("faithfulness") or {}
+    sources = "" if faithfulness.get("refused") else format_sources(
+        collect_sources(messages)
+    )
+    return _final_answer(messages) + sources
 
 
 def main() -> None:
@@ -233,13 +334,42 @@ def main() -> None:
         default=MAX_SEARCHES,
         help=f"Maximum search rounds (default: {MAX_SEARCHES})",
     )
+    parser.add_argument(
+        "--log-dir",
+        default=None,
+        help=(
+            "Save full structured agent traces under this directory. "
+            "Defaults to the AGENT_LOG_DIR environment variable."
+        ),
+    )
+    faithfulness_group = parser.add_mutually_exclusive_group()
+    faithfulness_group.add_argument(
+        "--check-faithfulness",
+        dest="check_faithfulness",
+        action="store_true",
+        default=None,
+        help="Enable the final faithfulness check (default: enabled).",
+    )
+    faithfulness_group.add_argument(
+        "--no-check-faithfulness",
+        dest="check_faithfulness",
+        action="store_false",
+        help="Disable the final faithfulness check.",
+    )
     args = parser.parse_args()
 
     question = (args.question or input("问题：")).strip()
     if not question:
         parser.error("question is empty")
 
-    print(answer_question(question, max_searches=max(1, args.max_searches)))
+    print(
+        answer_question(
+            question,
+            max_searches=max(1, args.max_searches),
+            log_dir=args.log_dir,
+            enable_faithfulness_check=args.check_faithfulness,
+        )
+    )
 
 
 if __name__ == "__main__":

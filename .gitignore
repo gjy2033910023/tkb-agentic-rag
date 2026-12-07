@@ -26,6 +26,9 @@ snapshots/
 # Generated evaluation outputs
 eval/test/results/
 
+# Optional agent execution traces
+logs/
+
 # Held back from the public repository pending a data/compliance review
 download_tkb.py
 
